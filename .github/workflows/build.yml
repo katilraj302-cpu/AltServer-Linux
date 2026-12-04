@@ -69,7 +69,7 @@ jobs:
     needs: [check]
     strategy:
       matrix:
-        builder: [ghcr.io/nyamisty/altserver_builder_alpine_armv7, ghcr.io/nyamisty/altserver_builder_alpine_aarch64, ghcr.io/nyamisty/altserver_builder_alpine_amd64, ghcr.io/nyamisty/altserver_builder_alpine_i386]
+        builder: [ghcr.io/nyamisty/altserver_builder_alpine_aarch64]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -81,6 +81,25 @@ jobs:
         if: ${{ needs.check.outputs.updated == '1' }}
         run:
           git submodule update --remote -- upstream_repo
+      - name: Patch AltSign client info
+        run: |
+          python3 - <<'PYEOF'
+          from pathlib import Path
+          MODERN = '<Mac15,7> <macOS;27.0;26A5378j> <com.apple.AuthKit/1 (com.apple.akd/1.0)>'
+          p = Path('upstream_repo/AltSign/AppleAPI+Authentication.cpp')
+          s = p.read_text()
+          start = s.index('pplx::task<std::string> AppleAPI::FetchAuthToken(')
+          end = s.index('pplx::task<bool> AppleAPI::RequestTwoFactorCode(', start)
+          chunk = s[start:end]
+          chunk = chunk.replace('anisetteData->deviceDescription()', 'std::string("%s")' % MODERN)
+          chunk = chunk.replace('{L"User-Agent", L"Xcode"}', '{L"User-Agent", L"akd/1.0 CFNetwork/808.1.4"}')
+          p.write_text(s[:start] + chunk + s[end:])
+          p = Path('upstream_repo/AltSign/AppleAPI.cpp')
+          s = p.read_text()
+          s = s.replace('session->anisetteData()->deviceDescription()', 'std::string("%s")' % MODERN)
+          p.write_text(s)
+          print('patched client info')
+          PYEOF
       -
         name: Set up QEMU
         uses: docker/setup-qemu-action@v1
